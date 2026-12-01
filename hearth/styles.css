@@ -394,3 +394,84 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: .75; }
   z-index: 1;
 }
 .msg.you + .msg.them { margin-top: 6px; }
+
+/* ---------- her room ----------
+   SVG placeholder. Drop PNGs at art/companion/<pose>.png and they take over:
+   idle, concentrating, bored, happy, curious. */
+.room {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  background: linear-gradient(180deg, transparent, var(--glow));
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  padding: 10px 14px 8px;
+  margin-bottom: 14px;
+  min-height: 104px;
+}
+.her { flex: 0 0 104px; line-height: 0; }
+.her svg, .her img { width: 104px; height: auto; display: block; }
+.her img { border-radius: 8px; }
+
+#herBody { transform-origin: 56px 92px; animation: breathe 4.6s ease-in-out infinite; }
+@keyframes breathe {
+  0%, 100% { transform: scaleY(1); }
+  50%      { transform: scaleY(1.018); }
+}
+#herEyes { transform-origin: center; animation: blink 6.4s infinite; }
+@keyframes blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  95%           { transform: scaleY(0.08); }
+}
+.r-floor   { fill: var(--surface-2); }
+.r-cushion { fill: var(--ember-deep); opacity: .45; }
+.r-lamp    { stroke: var(--line); }
+.r-glow    { fill: var(--ember); opacity: .35; }
+.r-body    { fill: var(--surface-2); stroke: var(--line); stroke-width: 1; }
+.r-head    { fill: var(--surface-2); stroke: var(--line); stroke-width: 1; }
+.r-eye     { fill: var(--fg-dim); }
+.r-mouth   { stroke: var(--fg-dim); }
+
+.room[data-pose="bored"]         #herBody { animation-duration: 6.5s; }
+.room[data-pose="concentrating"] #herEyes { animation-duration: 9s; }
+.room[data-pose="happy"]         .r-mouth { d: path("M52 56q4 4 8 0"); }
+
+.doing {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+  padding-bottom: 8px;
+}
+
+.bubble {
+  position: absolute;
+  left: 96px;
+  top: 8px;
+  max-width: min(62%, 300px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px 12px 12px 3px;
+  padding: 7px 12px;
+  font-size: 15px;
+  color: var(--fg);
+  box-shadow: 0 2px 10px rgba(0,0,0,.18);
+  animation: pop .22s ease;
+  z-index: 2;
+}
+.bubble.fading { opacity: 0; transition: opacity .6s ease; }
+@keyframes pop {
+  from { opacity: 0; transform: translateY(5px) scale(.96); }
+}
+@media (max-width: 520px) {
+  .bubble { left: 86px; max-width: calc(100% - 100px); font-size: 14px; }
+  .her { flex-basis: 84px; }
+  .her svg, .her img { width: 84px; }
+  .doing { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #herBody, #herEyes { animation: none; }
+}

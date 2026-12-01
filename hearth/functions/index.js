@@ -424,6 +424,72 @@ async function opClose(client, c, body) {
   };
 }
 
+/* One call at session start buys a whole session of ambient presence. Playing
+   these out on a timer costs nothing more, which is what makes "someone is in
+   the room" affordable. */
+async function opAmbient(client, c, body) {
+  const life = c.life || {};
+  const s = body.session || null;
+  const minutes = Math.max(5, Math.min(240, Number(body.minutes) || 25));
+
+  const system = personaPrompt(c, 'session', body.learned) + '\n\n' + [
+    `TASK: you are about to hang out with him while he draws. You are NOT watching him. You are in your own room doing your own thing, the way two friends sit on a call working on separate things.`,
+    ``,
+    `YOUR ROOM: ${life.room || 'a small room of your own'}`,
+    `Pick ONE thing to be doing this session, from: ${(life.activities || []).map((a) => a.doing).join('; ')}. Or something close to those.`,
+    ``,
+    `Then write the little noises you make while doing it. ${life.soundVocabulary || ''}`,
+    ``,
+    `RULES FOR EVERY LINE:`,
+    `- Nothing may need an answer. He is drawing. Silence has to be a complete response to anything you say.`,
+    `- Most lines are wordless or nearly so. Humming, muttering, a sigh, trailing off. Not sentences.`,
+    `- Never comment on his drawing. You cannot see it. You are not looking.`,
+    `- No encouragement, no coaching, no questions about his progress. Those come later and separately.`,
+    `- Short. Under about eight words, usually far fewer.`,
+    ``,
+    `Reply with JSON only:`,
+    `{`,
+    `  "doing": "what you are doing, 4-8 words, third person, e.g. going through the art digest",`,
+    `  "pose": one of ${JSON.stringify(life.poses || ['idle'])},`,
+    `  "beats": [ {"text":"the noise or mutter","pose":"one of the poses above"}, ... 10 to 14 of them ],`,
+    `  "checkIn": "one casual how is it going, ignorable, under 10 words",`,
+    `  "askToSee": "one casual ask to see it, ignorable, under 10 words",`,
+    `  "settling": "one line for the first minute, like someone getting comfortable"`,
+    `}`,
+    ``,
+    `A ${minutes} minute session. Vary the beats: some bored, some concentrating, some little discoveries about what you are doing.`
+  ].join('\n');
+
+  const msg = await create(client, {
+    model: MODEL_TALK,
+    max_tokens: 900,
+    thinking: { type: 'disabled' },
+    output_config: { effort: 'low' },
+    system,
+    messages: [{ role: 'user', content: s && s.piece
+      ? `I'm starting on: ${clip(s.piece.title, 120)}. ${minutes} minutes.`
+      : `Starting a ${minutes} minute session.` }]
+  }, false);
+
+  if (refused(msg)) return { beats: [] };
+
+  const j = parseJson(textOf(msg)) || {};
+  const poses = life.poses || ['idle'];
+  const pose = (p) => (poses.indexOf(p) > -1 ? p : 'idle');
+
+  return {
+    doing: clip(j.doing, 120),
+    pose: pose(j.pose),
+    settling: clip(j.settling, 120),
+    checkIn: clip(j.checkIn, 120),
+    askToSee: clip(j.askToSee, 120),
+    beats: (Array.isArray(j.beats) ? j.beats : []).slice(0, 16).map((b) => ({
+      text: clip(b && b.text, 90),
+      pose: pose(b && b.pose)
+    })).filter((b) => b.text)
+  };
+}
+
 /* The companion-sim /modelcheck idea: fire canned scenarios at the model and
    show what comes back, without touching any real history. This is how the
    voice gets validated and tuned. */
@@ -543,6 +609,7 @@ exports.hearth = onRequest(
       if (op === 'scope') out = await opScope(client, c, body);
       else if (op === 'talk') out = await opTalk(client, c, body);
       else if (op === 'close') out = await opClose(client, c, body);
+      else if (op === 'ambient') out = await opAmbient(client, c, body);
       else if (op === 'voicecheck') out = await opVoiceCheck(client, c);
       else { res.status(400).json({ error: 'Unknown op.' }); return; }
       res.json(out);

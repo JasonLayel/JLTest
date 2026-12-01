@@ -74,7 +74,7 @@ function blank() {
     ledgerDelta: {},   /* skill id -> level, overrides the compass seed */
     talk: [],          /* the between-sessions thread */
     learned: [],       /* durable notes the companion has picked up */
-    prefs: { chattiness: 'normal', theme: 'system' }
+    prefs: { chattiness: 'normal', theme: 'system', presence: 'normal', blip: true }
   };
 }
 
@@ -89,6 +89,8 @@ function load() {
   if (!state.talk) state.talk = [];
   if (!state.learned) state.learned = [];
   if (!state.prefs) state.prefs = { chattiness: 'normal', theme: 'system' };
+  if (!state.prefs.presence) state.prefs.presence = 'normal';
+  if (state.prefs.blip === undefined) state.prefs.blip = true;
 }
 
 function save(skipSync) {
@@ -538,6 +540,7 @@ function startSession(lane, piece, steps, forecast) {
   renderWork();
   show('work');
   startTimer();
+  startAmbient();
 
   if (forecast) sys(forecast);
   openingLine();
@@ -582,7 +585,7 @@ function renderQuick() {
     b.type = 'button';
     b.textContent = q;
     b.addEventListener('click', function () {
-      if (q === 'Shush') { sys('Quiet mode. Say anything to bring me back.'); session.shush = true; return; }
+      if (q === 'Shush') { sys('Quiet mode. Say anything to bring me back.'); session.shush = true; stopAmbient(); return; }
       say(q);
     });
     host.appendChild(b);
@@ -619,6 +622,7 @@ function sys(text)  { session.messages.push({ role: 'sys', content: text }); ren
 function say(text) {
   if (!text.trim()) return;
   session.shush = false;
+  if (session.ambient) { session.ambient.ignored = 0; scheduleAmbient(); }
   you(text);
   var holder = { role: 'assistant', content: '…' };
   session.messages.push(holder);
@@ -679,6 +683,202 @@ function nextStep() {
 
 function offerClose() {
   them('That might be the natural end of it. Want to wrap up, or keep going?');
+}
+
+/* ======================================================================
+   Her presence.
+
+   She is not watching him. She is in her own room doing her own thing, and
+   every so often she makes a noise. That is the whole feature: the noises say
+   someone is there without asking anything of him.
+
+   One API call at session start buys the session's worth of beats. Playing
+   them out costs nothing.
+   ====================================================================== */
+
+var PRESENCE_RATE = { off: 0, sparse: 1.9, normal: 1, chatty: 0.6 };
+var POSES = ['idle', 'concentrating', 'bored', 'happy', 'curious'];
+
+var ambientTimer = null;
+var bubbleTimer = null;
+var audioCtx = null;
+var herArt = null;   /* null unknown, 'checking', true his art, false the placeholder */
+
+/* A soft two-note blip, synthesised, so there are no sound files to ship or
+   source. Quiet on purpose: it marks that she made a noise, it is not an alert. */
+function blip() {
+  if (!state.prefs.blip) return;
+  try {
+    if (!audioCtx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      audioCtx = new AC();
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    [[660, 0], [880, 0.09]].forEach(function (n) {
+      var o = audioCtx.createOscillator();
+      var g = audioCtx.createGain();
+      o.type = 'sine';
+      o.frequency.value = n[0];
+      var t = audioCtx.currentTime + n[1];
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.055, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(t); o.stop(t + 0.2);
+    });
+  } catch (e) { /* audio is a nicety, never a failure */ }
+}
+
+/* Swap in his own art when it exists, fall back to the placeholder drawing. */
+function setPose(pose) {
+  var p = POSES.indexOf(pose) > -1 ? pose : 'idle';
+  var room = el('room');
+  if (room) room.dataset.pose = p;
+
+  var img = el('herArt');
+  var svg = el('herSvg');
+  if (!img || !svg) return;
+
+  /* One probe decides whether his art exists at all, rather than a failed
+     request per pose. Until art/companion/idle.png is there, the drawing
+     below is what you see. */
+  if (herArt === false) return;
+  if (herArt === true) { img.src = 'art/companion/' + p + '.png'; img.hidden = false; svg.hidden = true; return; }
+  if (herArt === 'checking') return;
+
+  herArt = 'checking';
+  var probe = new Image();
+  probe.onload = function () {
+    herArt = true;
+    setPose((el('room') || {}).dataset ? el('room').dataset.pose : p);
+  };
+  probe.onerror = function () { herArt = false; };
+  probe.src = 'art/companion/idle.png';
+}
+
+function showBubble(text, pose) {
+  var b = el('bubble');
+  if (!b) return;
+  clearTimeout(bubbleTimer);
+  b.textContent = text;
+  b.hidden = false;
+  b.classList.remove('fading');
+  if (pose) setPose(pose);
+  blip();
+  bubbleTimer = setTimeout(function () {
+    b.classList.add('fading');
+    setTimeout(function () {
+      b.hidden = true;
+      b.classList.remove('fading');
+      if (session && session.ambient) setPose(session.ambient.pose);
+    }, 650);
+  }, Math.min(9000, 3200 + text.length * 70));
+}
+
+/* How long until she next makes a noise. Busy at the start, quiet through the
+   middle where the flow is, a check in around two thirds, then wrapping up. */
+function nextAmbientDelay() {
+  var rate = PRESENCE_RATE[state.prefs.presence];
+  if (!rate) return 0;
+  var frac = elapsedMs() / (session.minutes * 60000);
+  var base;
+  if (frac < 0.2)       base = 55000 + Math.random() * 55000;
+  else if (frac < 0.65) base = 150000 + Math.random() * 120000;   /* protected */
+  else if (frac < 0.85) base = 70000 + Math.random() * 55000;
+  else                  base = 110000 + Math.random() * 90000;
+  var ignored = (session.ambient && session.ambient.ignored) || 0;
+  return base * rate * (ignored >= 2 ? 2 : 1);
+}
+
+function ambientTick() {
+  if (!session || current !== 'work' || session.shush) { scheduleAmbient(); return; }
+  var a = session.ambient;
+  if (!a) return;
+
+  var frac = elapsedMs() / (session.minutes * 60000);
+
+  /* One check in around two thirds through. Ignorable, like everything else. */
+  if (!a.checkedIn && frac >= 0.62 && frac < 0.9) {
+    a.checkedIn = true;
+    var ask = (a.askToSee && Math.random() < 0.5) ? a.askToSee : (a.checkIn || a.askToSee);
+    if (ask) {
+      a.ignored++;
+      showBubble(ask, 'curious');
+      persistSession();
+      scheduleAmbient();
+      return;
+    }
+  }
+
+  var beat = a.beats[a.i % a.beats.length];
+  a.i++;
+  a.ignored++;
+  if (beat) showBubble(beat.text, beat.pose);
+  persistSession();
+  scheduleAmbient();
+}
+
+function scheduleAmbient() {
+  clearTimeout(ambientTimer);
+  if (!session || !session.ambient || !PRESENCE_RATE[state.prefs.presence]) return;
+  ambientTimer = setTimeout(ambientTick, nextAmbientDelay());
+}
+
+function stopAmbient() {
+  clearTimeout(ambientTimer);
+  clearTimeout(bubbleTimer);
+  ambientTimer = bubbleTimer = null;
+  var b = el('bubble');
+  if (b) { b.hidden = true; b.classList.remove('fading'); }
+}
+
+/* Local fallback so she is still in the room when the companion is offline. */
+var FALLBACK_AMBIENT = {
+  doing: 'pottering about',
+  pose: 'idle',
+  settling: 'ok. settling in.',
+  checkIn: "how's it going over there?",
+  askToSee: 'can i see? just a peek.',
+  beats: [
+    { text: 'doot da doo~', pose: 'bored' },
+    { text: 'hmmm.', pose: 'concentrating' },
+    { text: '...huh.', pose: 'concentrating' },
+    { text: '*rustling*', pose: 'idle' },
+    { text: 'ooh.', pose: 'happy' },
+    { text: 'mm. cold again.', pose: 'bored' },
+    { text: 'la la laaa', pose: 'idle' },
+    { text: '*long sigh*', pose: 'bored' }
+  ]
+};
+
+function startAmbient() {
+  if (!PRESENCE_RATE[state.prefs.presence]) { el('room').hidden = true; return; }
+  el('room').hidden = false;
+
+  var apply = function (a) {
+    session.ambient = {
+      doing: a.doing || '', pose: a.pose || 'idle',
+      beats: (a.beats && a.beats.length) ? a.beats : FALLBACK_AMBIENT.beats,
+      checkIn: a.checkIn, askToSee: a.askToSee,
+      i: 0, ignored: 0, checkedIn: false
+    };
+    el('doing').textContent = session.ambient.doing ? 'she is ' + session.ambient.doing : '';
+    setPose(session.ambient.pose);
+    persistSession();
+    if (a.settling) setTimeout(function () {
+      if (session && current === 'work' && !session.shush) showBubble(a.settling, session.ambient.pose);
+    }, 14000 + Math.random() * 16000);
+    scheduleAmbient();
+  };
+
+  if (session.ambient && session.ambient.beats) { apply(session.ambient); return; }
+
+  callApi('ambient', {
+    minutes: session.minutes,
+    session: sessionContext(),
+    learned: state.learned.slice(-20)
+  }, 30000).then(apply).catch(function () { apply(FALLBACK_AMBIENT); });
 }
 
 /* ---------- timer ---------- */
@@ -742,6 +942,7 @@ var closeData = { finished: null };
 
 function renderClose() {
   clearInterval(tick);
+  stopAmbient();
   closeData = { finished: null };
   var host = el('closing');
   host.innerHTML = '<div class="close-card"><h3>Working it out</h3><p>One moment…</p></div>';
@@ -966,6 +1167,24 @@ function talkSay(text) {
    ====================================================================== */
 
 function renderSettings() {
+  chips('presenceOpts', [
+    { val: 'off',    label: 'Off',    sub: 'alone' },
+    { val: 'sparse', label: 'Sparse', sub: 'rarely' },
+    { val: 'normal', label: 'Normal', sub: 'now and then' },
+    { val: 'chatty', label: 'Chatty', sub: 'often' }
+  ], state.prefs.presence, function (v) {
+    state.prefs.presence = v; save();
+    if (session && current === 'work') { stopAmbient(); startAmbient(); }
+  });
+
+  chips('blipOpts', [
+    { val: 'on',  label: 'On',  sub: 'a soft blip' },
+    { val: 'off', label: 'Off', sub: 'silent' }
+  ], state.prefs.blip ? 'on' : 'off', function (v) {
+    state.prefs.blip = (v === 'on'); save();
+    if (state.prefs.blip) blip();
+  });
+
   chips('chatOpts', [
     { val: 'quiet',  label: 'Quiet',  sub: 'only when asked' },
     { val: 'normal', label: 'Normal', sub: 'the default' },
@@ -1152,6 +1371,7 @@ if (restoreSession()) {
   renderWork();
   show('work');
   startTimer();
+  startAmbient();
   sys('Picked up where you left off. The clock treated the gap as a pause.');
 } else {
   renderArrive();

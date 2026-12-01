@@ -78,6 +78,31 @@
 
   <!-- ───────────── Beat 4: Work ───────────── -->
   <section class="view" id="view-work" hidden>
+
+    <!-- Her room. She is in here doing her own thing while he draws. -->
+    <div class="room" id="room" hidden>
+      <div class="bubble" id="bubble" hidden aria-live="polite"></div>
+      <div class="her" id="her">
+        <img id="herArt" alt="" hidden>
+        <svg id="herSvg" viewBox="0 0 120 110" aria-hidden="true">
+          <ellipse class="r-floor" cx="60" cy="98" rx="52" ry="7"/>
+          <rect class="r-cushion" x="24" y="80" width="72" height="16" rx="8"/>
+          <path class="r-lamp" d="M102 86V54" stroke-width="2" fill="none"/>
+          <path class="r-glow" d="M94 54h16l-4-12h-8z"/>
+          <g id="herBody">
+            <ellipse class="r-body" cx="56" cy="76" rx="20" ry="16"/>
+            <circle class="r-head" cx="56" cy="50" r="15"/>
+            <g id="herEyes">
+              <ellipse class="r-eye" cx="50" cy="50" rx="1.9" ry="2.4"/>
+              <ellipse class="r-eye" cx="62" cy="50" rx="1.9" ry="2.4"/>
+            </g>
+            <path class="r-mouth" id="herMouth" d="M53 57q3 2.5 6 0" fill="none" stroke-width="1.6"/>
+          </g>
+        </svg>
+      </div>
+      <div class="doing" id="doing"></div>
+    </div>
+
     <div class="worktop">
       <div class="step-card" id="stepCard">
         <span class="step-k" id="stepK">Step 1</span>
@@ -152,6 +177,16 @@
   <!-- ───────────── Settings ───────────── -->
   <section class="view" id="view-settings" hidden>
     <h2 class="vh">Settings</h2>
+    <div class="field">
+      <span class="flabel">Her presence</span>
+      <div class="opts" id="presenceOpts"></div>
+    </div>
+
+    <div class="field">
+      <span class="flabel">Her little noise sound</span>
+      <div class="opts" id="blipOpts"></div>
+    </div>
+
     <div class="field">
       <span class="flabel">How chatty</span>
       <div class="opts" id="chatOpts"></div>
