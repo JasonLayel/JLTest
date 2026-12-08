@@ -1,0 +1,16 @@
+# Netlify configuration for Ignite
+# Static app is served from the repo root; the AI backstory runs as a function.
+
+[build]
+  publish = "."
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+# Keep the app's same-origin call working: /api/backstory → the function.
+[[redirects]]
+  from = "/api/backstory"
+  to = "/.netlify/functions/backstory"
+  status = 200
+  force = true
