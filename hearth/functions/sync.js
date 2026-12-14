@@ -90,6 +90,24 @@ function merge(stored, incoming) {
     ? Object.assign({}, asObject(s.prefs), asObject(i.prefs))
     : Object.assign({}, asObject(i.prefs), asObject(s.prefs));
 
+  /* Elara's collections, as maps of id to document. Merged per document by
+     the _at stamp her adapter writes, so two devices used the same day keep
+     both sets of records rather than one overwriting the other. */
+  const juice = {};
+  const cols = new Set(Object.keys(asObject(s.juice)).concat(Object.keys(asObject(i.juice))));
+  for (const col of cols) {
+    const a = asObject(asObject(s.juice)[col]);
+    const b = asObject(asObject(i.juice)[col]);
+    const out = {};
+    for (const id of new Set(Object.keys(a).concat(Object.keys(b)))) {
+      const x = a[id], y = b[id];
+      if (!x) out[id] = y;
+      else if (!y) out[id] = x;
+      else out[id] = (stamp(y._at) >= stamp(x._at)) ? y : x;
+    }
+    juice[col] = out;
+  }
+
   /* Things the companion has learned. Append-only, newest last, deduped. */
   const learned = mergeTalk(
     asArray(s.learned).map((x) => ({ ts: x.ts, role: 'learned', content: x.note, raw: x })),
@@ -100,6 +118,7 @@ function merge(stored, incoming) {
     sessions,
     pieces,
     talk,
+    juice,
     learned,
     ledgerDelta,
     prefs,
