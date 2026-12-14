@@ -40,7 +40,7 @@ const THERAPIST = [
 
 /* The laziness and discipline framing. Standing rule: never endorse it. */
 const SHAME = [
-  /\b(?:you'?re|you are|being) (?:lazy|undisciplined)\b/i,
+  /\b(?:lazy|laziness|undisciplined)\b/i,   /* any form at all: this is the one rule worth over-blocking */
   /\bwillpower\b/i,
   /\bbe more consistent\b/i,
   /\bbuild (?:a|the) habit\b/i,
@@ -83,6 +83,21 @@ const MONEY = [
 
 /* Returns the offending phrase as it actually appeared, not the pattern, so
    the retry instruction reads as something a model can act on. */
+/* A companion may reclaim a word the lists would otherwise flag. Elara's
+   "commission" is the artwork she assigned, not paid work, and without this
+   her most characteristic lines are rejected as monetization talk. Scrubbing
+   applies only to the critique and money lists: shame and redraw can never be
+   exempted. */
+function scrub(text, allow) {
+  if (!allow || !allow.length) return text;
+  let t = text;
+  for (const w of allow) {
+    const safe = String(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    t = t.replace(new RegExp('\\b' + safe + '\\w*', 'gi'), ' ');
+  }
+  return t;
+}
+
 function hits(list, text) {
   for (const re of list) {
     const m = text.match(re);
@@ -94,8 +109,10 @@ function hits(list, text) {
 /**
  * @param {string} text        the model's reply
  * @param {object} opts
- *   mode      'session' while he is drawing, 'talk' between sessions
+ *   mode      'session' while he is drawing, 'talk' between sessions,
+ *             'verdict' when she is judging a piece he showed her
  *   allowFix  true when he explicitly asked how to fix something
+ *   allow     words this companion has reclaimed, e.g. Elara's "commission"
  *   maxChars  length ceiling
  * @returns {string|null} reason to regenerate, or null if the text passes
  */
@@ -104,6 +121,9 @@ function check(text, opts) {
   const t = String(text || '').trim();
   if (!t) return 'empty reply';
 
+  /* 'verdict' is her judging a finished piece he showed her, which is asking.
+     Critique is the point there; the shame and redraw rules still apply. */
+  const judging = o.mode === 'verdict';
   const max = o.maxChars || (o.mode === 'session' ? 460 : 700);
   if (t.length > max) return 'too long, he is busy. Two or three sentences.';
 
@@ -118,9 +138,10 @@ function check(text, opts) {
   if ((r = hits(SHAME, t))) return 'discipline or shame framing: ' + r;
   if (!o.allowFix && (r = hits(REDRAW, t))) return 'suggested starting over, which is forbidden: ' + r;
 
-  if (o.mode === 'session') {
-    if (!o.allowFix && (r = hits(CRITIQUE, t))) return 'unasked critique while he is drawing: ' + r;
-    if ((r = hits(MONEY, t))) return 'money or goals talk mid-session: ' + r;
+  if (o.mode === 'session' && !judging) {
+    const cleaned = scrub(t, o.allow);
+    if (!o.allowFix && (r = hits(CRITIQUE, cleaned))) return 'unasked critique while he is drawing: ' + r;
+    if ((r = hits(MONEY, cleaned))) return 'money or goals talk mid-session: ' + r;
   }
   return null;
 }
