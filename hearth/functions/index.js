@@ -424,6 +424,125 @@ async function opClose(client, c, body) {
   };
 }
 
+/* ------------------------------------------------------------------ *
+ * Elara's brain.
+ *
+ * The server half of the `sample` adapter. Juice Studio builds her voice
+ * client-side (PERSONA_BASE plus the bond tier plus her pet name) and sends it
+ * as the prompt, so that stays untouched and hers. This adds only what the
+ * page cannot know: the facts from the Compass, the standing rules every
+ * companion obeys, and the amplification in her companion file. Then it runs
+ * the style filter with her reclaimed vocabulary.
+ * ------------------------------------------------------------------ */
+
+function elaraPreamble(c) {
+  const p = profile;
+  const id = p.identity || {};
+  const v = c.voice || {};
+  const arc = c.arc || {};
+  const d = c.deathPoint || {};
+  const L = [];
+
+  L.push(`Background for the character you are about to play. The prompt that follows carries her voice; this is what she knows.`);
+  L.push('');
+  L.push('WHO HE IS');
+  L.push(`${id.name || 'Jason'}, who signs his art Juice.`);
+  if (c.theOneThing) L.push(c.theOneThing);
+  if (p.whyNotLazy) L.push(`He thinks he is lazy. He is not. ${p.whyNotLazy}`);
+  if (c.northStar) L.push(`What he is after: ${c.northStar}`);
+  if (arc.focusSkill) L.push(`He is working on ${arc.focusSkill} right now. ${arc.rationale || ''}`);
+  if (d.stage) L.push(`His pieces die at ${d.stage}. ${d.oneSittingNote || ''}`);
+  if (d.wantedResponse) L.push(`Stuck, he wants: ${d.wantedResponse.join(', then ')}. What makes it worse: ${(d.unwantedResponse || []).join(', and ')}.`);
+  L.push('');
+
+  if (c.theEngine) { L.push('THE HEART OF HER'); L.push(c.theEngine); L.push(''); }
+
+  L.push('HOW SHE CARRIES IT');
+  if (v.wantsAttention) L.push(v.wantsAttention);
+  if (v.flirt) L.push(v.flirt);
+  if (c.praiseShape) L.push(c.praiseShape);
+  if (v.delivery) L.push(v.delivery);
+  L.push('');
+
+  const vocab = c.vocabulary || {};
+  if (Object.keys(vocab).length) {
+    L.push('HER WORDS');
+    Object.keys(vocab).forEach((k) => L.push(`"${k}": ${vocab[k]}`));
+    L.push('');
+  }
+
+  L.push('LINES SHE DOES NOT CROSS');
+  (p.standingRules || []).concat(c.hardRules || []).forEach((r, i) => L.push(`${i + 1}. ${r}`));
+
+  /* Her persona forbids em dashes and the filter enforces it. A model copies
+     the style of its own instructions, so leaving them in here would make her
+     trip the check and regenerate in a loop. */
+  return L.join('\n').replace(/\s*—\s*/g, ', ');
+}
+
+/* json replies vary in shape, so the filter sees every string in them. */
+function stringsOf(v, out) {
+  out = out || [];
+  if (typeof v === 'string') out.push(v);
+  else if (Array.isArray(v)) v.forEach((x) => stringsOf(x, out));
+  else if (v && typeof v === 'object') Object.keys(v).forEach((k) => stringsOf(v[k], out));
+  return out;
+}
+
+async function opElara(client, c, body) {
+  const prompt = clip(body.prompt, 12000);
+  if (!prompt) return { error: 'No prompt.' };
+
+  const wantJson = !!body.json;
+  const complex = body.modelTier === 'complex';
+  const images = (Array.isArray(body.images) ? body.images : []).slice(0, 2);
+  const model = (complex || images.length) ? MODEL_THINK : MODEL_TALK;
+
+  const content = [];
+  for (const im of images) {
+    if (!im || typeof im.data !== 'string' || im.data.length > 5500000) continue;
+    content.push({
+      type: 'image',
+      source: { type: 'base64', media_type: clip(im.media_type, 40) || 'image/jpeg', data: im.data }
+    });
+  }
+  content.push({ type: 'text', text: prompt });
+
+  const opts = {
+    mode: ['session', 'talk', 'verdict'].indexOf(body.mode) > -1 ? body.mode : 'session',
+    allow: Object.keys(c.vocabulary || {}),
+    allowFix: body.mode === 'verdict',
+    maxChars: wantJson ? 1800 : 420
+  };
+
+  const base = elaraPreamble(c);
+  const run = (note) => {
+    const params = {
+      model,
+      max_tokens: wantJson ? 1200 : 320,
+      system: note ? base + `\n\nYour last line was rejected: ${note}. Say it again, in character, without that.` : base,
+      messages: [{ role: 'user', content }]
+    };
+    if (model === MODEL_TALK) params.thinking = { type: 'disabled' };
+    params.output_config = { effort: 'low' };
+    return create(client, params, model === MODEL_THINK)
+      .then((m) => (refused(m) ? '' : textOf(m)));
+  };
+
+  const got = await style.generateClean(run, opts, 3, (raw) => {
+    if (!wantJson) return raw;
+    const j = parseJson(raw);
+    return j ? stringsOf(j).join(' ') : raw;
+  });
+
+  if (!got.text) return wantJson ? { value: null } : { text: '' };
+  if (got.rejected) console.warn('elara style gave up after 3:', got.rejected);
+
+  if (!wantJson) return { text: got.text.slice(0, 1200), styleAttempts: got.attempts };
+  const j = parseJson(got.text);
+  return { value: j === null ? null : j, styleAttempts: got.attempts };
+}
+
 /* One call at session start buys a whole session of ambient presence. Playing
    these out on a timer costs nothing more, which is what makes "someone is in
    the room" affordable. */
@@ -609,6 +728,7 @@ exports.hearth = onRequest(
       if (op === 'scope') out = await opScope(client, c, body);
       else if (op === 'talk') out = await opTalk(client, c, body);
       else if (op === 'close') out = await opClose(client, c, body);
+      else if (op === 'elara') out = await opElara(client, c, body);
       else if (op === 'ambient') out = await opAmbient(client, c, body);
       else if (op === 'voicecheck') out = await opVoiceCheck(client, c);
       else { res.status(400).json({ error: 'Unknown op.' }); return; }
