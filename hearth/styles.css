@@ -475,3 +475,18 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: .75; }
 @media (prefers-reduced-motion: reduce) {
   #herBody, #herEyes { animation: none; }
 }
+
+/* Where the visual information comes from. He works from reference and
+   stalls when he has to invent, so this is never left implied. */
+.step-ref {
+  margin: 0 0 8px;
+  font-size: 14.5px;
+  color: var(--fg);
+  background: var(--glow);
+  border-radius: 7px;
+  padding: 6px 9px;
+}
+.step-ref b {
+  font-family: var(--mono); font-size: 10px; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--ember); margin-right: 5px;
+}

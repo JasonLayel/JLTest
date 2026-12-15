@@ -48,14 +48,17 @@ var QUICKS = ['How do I fix this?', 'Is this working?', "I'm lost", 'Talk to me'
 var FALLBACK_STEPS = [
   { goal: 'Block in the big shape, one value, no detail.',
     doneWhen: 'You can tell what it is from across the room.',
+    ref: 'From your reference.',
     cue: 'Big shapes first. Detail is a reward you have not earned yet.',
     escape: 'If the shape fights you, draw the negative space around it instead.' },
   { goal: 'Find the gesture or the main line of the pose.',
     doneWhen: 'One line carries the whole movement.',
+    ref: 'From your reference.',
     cue: 'Draw the action, not the outline.',
     escape: 'Redraw it three times fast and keep the best one.' },
   { goal: 'Commit: pick the one thing that makes this piece worth finishing, and push it.',
     doneWhen: 'That one thing reads clearly. Everything else can stay rough.',
+    ref: 'From what is already on the page.',
     cue: 'Finished does not mean correct. It means you would show it.',
     escape: 'If it is fighting you, stop here and call it done. That is a win, not a retreat.' }
 ];
@@ -442,6 +445,7 @@ function renderScopeResult(data, idea) {
       (data.forecast ? '<p><em>' + escapeHtml(data.forecast) + '</em></p>' : '') +
       '<ul class="ladder">' + steps.map(function (s, i) {
         return '<li><b>' + (i + 1) + '. ' + escapeHtml(s.goal) + '</b><br>' +
+          (s.ref ? '<em>' + escapeHtml(s.ref) + '</em><br>' : '') +
           'Done when ' + escapeHtml(s.doneWhen) + '</li>';
       }).join('') + '</ul>' +
     '</div>';
@@ -531,6 +535,7 @@ function startSession(lane, piece, steps, forecast) {
     session.steps = (lane === 'drill')
       ? [{ goal: 'Construction drill: build three heads from boxes and spheres before any line.',
            doneWhen: 'Three of them exist. Quality is not the point today.',
+           ref: 'From imagination. No reference for this one, that is the drill.',
            cue: 'Boxes first. The likeness can wait; the structure cannot.',
            escape: 'If a head collapses, leave it and start the next one. Do not repair drills.' }]
       : FALLBACK_STEPS.slice(0, 1);
@@ -568,6 +573,8 @@ function renderWork() {
     el('stepK').textContent = 'Step ' + (session.stepIndex + 1) + ' of ' + session.steps.length;
     el('stepGoal').textContent = s.goal;
     el('stepDone').textContent = s.doneWhen || '—';
+    el('stepRef').textContent = s.ref || '';
+    el('stepRefWrap').hidden = !s.ref;
     el('stepCue').textContent = s.cue || '';
     el('stepEscape').textContent = s.escape || 'Stop, breathe, and do the simplest version of the step.';
     el('escapeWrap').hidden = !s.escape;
@@ -892,7 +899,11 @@ function startTimer() {
 }
 
 function elapsedMs() {
-  return Date.now() - session.startedAt - session.pausedMs;
+  /* A pause in progress has not been added to pausedMs yet, so it has to be
+     counted here. Without it the clock keeps running while paused and only
+     jumps back on resume. */
+  var paused = session.pausedMs + (session.paused && session.pausedAt ? Date.now() - session.pausedAt : 0);
+  return Date.now() - session.startedAt - paused;
 }
 
 function tickTimer() {

@@ -270,13 +270,15 @@ async function opScope(client, c, body) {
     `TASK: he's told you what he wants to make and how long he's got. Cut it down to something he can actually FINISH in this one sitting, then give him the first steps.`,
     ``,
     `The cutting is the job. Be ruthless and kind about it. A bust instead of a full figure. One character instead of a scene. A silhouette instead of a rendered thing. Say what you cut in one sentence and don't apologise for it.`,
-    `He works from reference and stalls when he has to invent. So say plainly where in these steps he'll have to build something out of his head, and make that step small.`,
+    `EVERY step must say where the visual information comes from, in its "ref" field. This is the single most important field for him: he works from reference and stalls the moment he has to invent, and a brief that leaves it implied sends him looking for a reference he does not have, or inventing when he did not realise he was meant to.`,
+    `Be concrete. "From the photo you picked." "From life, on your desk." "From imagination, no reference for this one." "From the block-in you already have." Never leave it out, never hedge it.`,
+    `Where a step does need him to invent something, say so plainly and keep that step small.`,
     `Warn him about the wobble: one sentence saying there's a point early on where it'll look worse than the idea in his head, and that it's scheduled, not a verdict.`,
     body.smaller ? `He's asked for something SMALLER than your last go. Cut it properly, not cosmetically.` : ``,
     recent.length ? `Recent sessions: ${recent.join(' | ')}` : ``,
     ``,
     `Reply with JSON only, nothing outside it:`,
-    `{"title":"short piece title","reply":"1-3 sentences in your voice: what you cut and what he's making","forecast":"one sentence about the wobble","steps":[{"goal":"...","doneWhen":"an objective test he can apply","cue":"one teaching idea, one sentence","escape":"what to do instead if this step fights him"}]}`,
+    `{"title":"short piece title","reply":"1-3 sentences in your voice: what you cut and what he's making","forecast":"one sentence about the wobble","steps":[{"goal":"...","ref":"where the visual information comes from, required","doneWhen":"an objective test he can apply","cue":"one teaching idea, one sentence","escape":"what to do instead if this step fights him"}]}`,
     `${minutes <= 15 ? 'One step' : minutes <= 30 ? 'Two steps' : 'Three steps'}. No more.`
   ].filter(Boolean).join('\n');
 
@@ -299,6 +301,9 @@ async function opScope(client, c, body) {
     forecast: clip(j.forecast, 300),
     steps: (Array.isArray(j.steps) ? j.steps : []).slice(0, 4).map((s) => ({
       goal: clip(s.goal, 300),
+      /* Never ship a step without a source. Silence here is what sent him to
+         the chat to ask whether he was meant to use reference. */
+      ref: clip(s.ref, 200) || 'Ask her if you are not sure what to work from.',
       doneWhen: clip(s.doneWhen, 300),
       cue: clip(s.cue, 300),
       escape: clip(s.escape, 300)
@@ -322,7 +327,8 @@ async function opTalk(client, c, body) {
     stepDone
       ? [
           `He's just finished a step. Say something warm and specific about it, then decide: is there another step worth taking in the time left, or is this a good place to stop?`,
-          `Reply with JSON only: {"reply":"your 1-3 short texts","react":"a single emoji or null","step":{"goal":"...","doneWhen":"...","cue":"...","escape":"..."} or null}`,
+          `Reply with JSON only: {"reply":"your 1-3 short texts","react":"a single emoji or null","step":{"goal":"...","ref":"where the visual information comes from, required","doneWhen":"...","cue":"...","escape":"..."} or null}`,
+          `The step's "ref" is required and must be concrete: what he is looking at, or that it is from his head. He works from reference and stalls when he has to invent, so never leave it implied.`,
           `Return null for step if time's nearly gone or the piece is good enough to show. Stopping on a high note is a win, not a failure.`,
           `Keep the step wording plain. The personality goes in "reply".`
         ].join('\n')
@@ -377,6 +383,7 @@ async function opTalk(client, c, body) {
     react,
     step: j.step && j.step.goal ? {
       goal: clip(j.step.goal, 300),
+      ref: clip(j.step.ref, 200) || 'Ask her if you are not sure what to work from.',
       doneWhen: clip(j.step.doneWhen, 300),
       cue: clip(j.step.cue, 300),
       escape: clip(j.step.escape, 300)
